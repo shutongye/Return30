@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Return30 | Synthetic cohort audit</title>
+<style>
+body{background:#f2f5f6;color:#132e43;font:16px/1.5 system-ui;margin:4% auto;padding:0 4%;max-width:1040px}
+header{border-top:6px solid #087875;padding-top:18px;color:#087875;font-weight:bold;letter-spacing:2px}
+h1{font: bold clamp(30px,4vw,48px)/1.1 Georgia;margin:18px 0}h2{font-size:19px;margin:0 0 12px}
+section,article{background:white;border-radius:12px;padding:20px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+b{display:block;font-size:30px}small,footer{color:#425967}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:10px 4px;text-align:right;border-bottom:1px solid #d9e5ec}td:first-child,th:first-child{text-align:left}button{font:inherit;padding:6px 12px;border:1px solid #087875;color:#087875;background:white;cursor:pointer}button.active{background:#087875;color:white}svg{width:100%;max-width:390px}section{overflow:auto}em{color:#a54721;font-style:normal;font-weight:bold}
+</style>
+<header>RETURN30 &nbsp; / &nbsp; SYNTHETIC DATA AUDIT</header>
+<h1>Who returns within 30 days?</h1>
+<p>Adult inpatient discharges · Massachusetts simulation · 2016–2024<br>All inpatient returns, including planned care. <em>For software evaluation only.</em></p>
+<div class="grid" id="cards"></div>
+<section><h2>What counts as an emergency return?</h2><div id="proxy"></div></section>
+<section><h2>Temporal validation · 2022–2024</h2>
+<button onclick="draw('test')" id="test">All discharges</button><button onclick="draw('unseen')" id="unseen">New patients only</button>
+<p id="counts"></p><table><thead><tr><th>Model</th><th>ROC-AUC</th><th>Average precision</th><th>Brier ↓</th><th>Mean risk</th></tr></thead><tbody id="results"></tbody></table>
+<small>Prevalence uses the training event rate for every discharge. New patients have no eligible training discharge.</small></section>
+<div class="grid"><article><h2>Calibration by predicted risk</h2><div id="plot"></div>
+<small style="color:#087875">● Logistic</small> &nbsp; <small style="color:#bc542b">● Boosting</small><br><small>Up to five quantile bins. Dashed line indicates perfect calibration. Sparse bins are noisy.</small></article>
+<article><h2>Temporal shift · full test set</h2><div id="drift"></div><small>Change in feature mean divided by training standard deviation. Descriptive only.</small></article></div>
+<footer id="foot"></footer>
+<script>
+const r=DATA_HERE, el=id=>document.getElementById(id), pct=x=>(100*x).toFixed(1)+'%', n=x=>x.toLocaleString('en-GB');
+el('cards').innerHTML=[[r.qc.Patient,'FHIR patient records'],[r.cohort.patients,'Eligible patients'],[r.cohort.n,'Eligible discharges'],[r.cohort.events,'30-day returns']].map(([x,l])=>'<article><b>'+n(x)+'</b>'+l+'</article>').join('');
+el('proxy').innerHTML='Only <strong>'+r.cohort.ed+' of '+n(r.cohort.events)+'</strong> returns had an ED encounter starting after discharge and within 24 hours before readmission. The proxy is too sparse for separate modelling. ED visits alone do not count.';
+el('drift').innerHTML='<table>'+Object.entries(r.drift).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])).map(([k,v])=>'<tr><td>'+k.replaceAll('_',' ')+'</td><td>'+v.toFixed(3)+'</td></tr>').join('')+'</table>';
+function draw(g){
+for(const key of ['test','unseen'])el(key).className=g===key?'active':'';
+const t=r[g];el('counts').textContent=t.n+' discharges · '+t.patients+' patients · '+t.events+' outcomes ('+pct(t.events/t.n)+')';
+let s='<svg viewBox="0 0 320 308"><path d="M40 10 V260 H290" stroke="#576b78" fill="none"/><path d="M40 260 L290 10" stroke="#8698a3" stroke-dasharray="5 4"/><g font-size="11" fill="#415868"><text x="120" y="300">Predicted risk</text><text transform="translate(10 175) rotate(-90)">Observed rate</text>';
+for(let i=0;i<=4;i++){s+='<text x="'+(40+i*62.5)+'" y="276" text-anchor="middle">'+25*i+'%</text><text x="37" text-anchor="end" y="'+(263-i*62.5)+'">'+25*i+'%</text>'}
+let rows='';
+for(const [name,v] of Object.entries(r.models)){
+const m=v[g];if(!m)continue;
+rows+='<tr><td>'+name+'</td>'+['ROC-AUC','AP','Brier'].map(k=>'<td>'+m[k].toFixed(3)+'</td>').join('')+'<td>'+pct(m.mean)+'</td></tr>';
+if(name!=='Prevalence')for(const [x,y] of m.bins)s+='<circle cx="'+(40+250*x)+'" cy="'+(260-250*y)+'" r="4" fill="'+(name==='Logistic'?'#087875':'#bc542b')+'"><title>'+name+' '+pct(x)+' → '+pct(y)+'</title></circle>';
+}el('plot').innerHTML=s+'</g></svg>';el('results').innerHTML=rows}
+draw('test');el('foot').textContent=r.version+' · '+r.train.n+' training discharges · '+r.gap+' excluded at the split for 30-day label maturity. Patients dying within 30 days were excluded. Results reflect simulator rules and selection effects.';
+</script></html>
